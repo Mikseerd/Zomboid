@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zomboid</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<style>
+* { 
+    box-sizing: border-box; 
+}
+body { 
+    margin:0; 
+    font: Times new Roman; 
+    background:#14181a; 
+    color:#e6e9ea; 
+}
+.wrap { 
+    max-width: 960px; 
+    margin: 0 auto; 
+    padding: 24px 16px 64px; 
+}
+h1 { 
+    margin: 0 0 4px; 
+} 
+.sub { 
+    color: #8a979c; 
+    margin-bottom: 24px; 
+}
+.tabs { 
+    display:flex; 
+    gap:8px; 
+    margin-bottom:16px; 
+    flex-wrap:wrap;
+}
+button, input { 
+    font:inherit; 
+    color:inherit; 
+    background:#1e2427; 
+    border:1px solid #2f393d; 
+    border-radius:6px; 
+    padding:8px 12px; 
+}
+button { 
+    cursor:pointer; 
+} 
+button:hover:not(:disabled) { 
+    border-color: #7bc67b;
+}
+button.active {
+    background: #7bc67b; 
+    color:#10200f; 
+    border-color: #7bc67b; 
+}
+button:disabled { 
+    opacity:.4; 
+    cursor:default; 
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #1e2427;
+    border-radius: 8px;
+    overflow: hidden;
+}
+th, td { 
+    padding:8px 12px; 
+    text-align:left; 
+}
+th {
+    color: #8a979c;
+    font-weight: 600;
+    font-size: 13px;
+}
+.err { 
+    color: #d9674f; 
+    margin: 8px 0; 
+}
+.empty { 
+    color: #8a979c; 
+    padding: 16px 0; 
+}
+.bar { 
+    display:flex; 
+    align-items:center; 
+    gap:12px; 
+    margin:8px 0; 
+}
+.bar .label { 
+    width:90px; 
+} 
+.bar .track { 
+    flex:1; height:18px; 
+    background:#1e2427; 
+    border-radius:4px; 
+    overflow:hidden; 
+}
+.bar .fill { 
+    height:100%; 
+    background:#7bc67b; 
+} 
+.bar .pct { 
+    width:60px; 
+    text-align:right; 
+}
+.pager { 
+    display:flex;
+    gap:12px; 
+    align-items:center; 
+    margin-top:12px; 
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect } = React;
+
+async function api(path, params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`/api${path}${qs ? "?" + qs : ""}`);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { const body = await res.json(); detail = typeof body.detail === "string" ? body.detail : detail; } catch (e) {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+function ItemsTable({ items }) {
+  if (!items.length) return <div className="empty">Нічого не знайдено</div>;
+  return (
+    <table>
+      <thead><tr><th>ID</th><th>Назва</th><th>Тип</th><th>Стан</th><th>Кількість</th></tr></thead>
+      <tbody>
+        {items.map((it, i) => (
+          <tr key={i}><td>{it.id}</td><td>{it.name}</td><td>{it.type}</td><td>{it.condition}</td><td>{it.amount}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ListTab() {
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setError("");
+    api("/items", { page, page_size: 10 }).then(setData).catch(e => setError(e.message));
+  }, [page]);
+  return (
+    <div>
+      {error && <div className="err">{error}</div>}
+      {data && <>
+        <ItemsTable items={data.items} />
+        <div className="pager">
+          <button disabled={page <= 1} onClick={() => setPage(page - 1)}>← Назад</button>
+          <span>Сторінка {data.page} з {data.total_pages} ({data.total_items} записів)</span>
+          <button disabled={page >= data.total_pages} onClick={() => setPage(page + 1)}>Далі →</button>
+        </div>
+      </>}
+    </div>
+  );
+}
+
+function LookupTab({ placeholder, type, path, param }) {
+  const [value, setValue] = useState("");
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState("");
+  const submit = async (e) => {
+    e.preventDefault();
+    setError(""); setItems(null);
+    try { setItems(await api(path(value), param ? { [param]: value } : {})); }
+    catch (err) { setError(err.message); }
+  };
+  return (
+    <div>
+      <form className="row" onSubmit={submit}>
+        <input type={type} value={value} onChange={e => setValue(e.target.value)} placeholder={placeholder} required />
+        <button type="submit">Знайти</button>
+      </form>
+      {error && <div className="err">{error}</div>}
+      {items && <ItemsTable items={items} />}
+    </div>
+  );
+}
+
+function StatsTab() {
+  const [name, setName] = useState("");
+  const [by, setBy] = useState("amount");
+  const [stats, setStats] = useState(null);
+  const [error, setError] = useState("");
+  const load = async (e) => {
+    e && e.preventDefault();
+    setError("");
+    try { setStats(await api("/stats/conditions", name ? { name, by } : { by })); }
+    catch (err) { setStats(null); setError(err.message); }
+  };
+  useEffect(() => { load(); }, [by]);
+  return (
+    <div>
+      <form className="row" onSubmit={load}>
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="Назва предмета (порожньо = усі)" />
+        <button type="submit">Показати</button>
+        <button type="button" className={by === "amount" ? "active" : ""} onClick={() => setBy("amount")}>За кількістю</button>
+        <button type="button" className={by === "records" ? "active" : ""} onClick={() => setBy("records")}>За записами</button>
+      </form>
+      {error && <div className="err">{error}</div>}
+      {stats && Object.entries(stats).map(([cond, pct]) => (
+        <div className="bar" key={cond}>
+          <span className="label">{cond}</span>
+          <span className="track"><span className="fill" style={{ width: pct + "%", display: "block" }} /></span>
+          <span className="pct">{pct}%</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function App() {
+  const [tab, setTab] = useState("list");
+  const tabs = { list: "Усі предмети", id: "За ID", search: "Пошук", stats: "Стан предметів" };
+  return (
+    <div className="wrap">
+      <h1>Zomboid</h1>
+      <div className="tabs">
+        {Object.entries(tabs).map(([k, label]) => (
+          <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      </div>
+      {tab === "list" && <ListTab />}
+      {tab === "id" && <LookupTab key="id" type="number" placeholder="ID предмета" path={v => `/items/${v}`} />}
+      {tab === "search" && <LookupTab key="s" type="text" placeholder="Назва (або частина)" path={() => "/items/search"} param="name" />}
+      {tab === "stats" && <StatsTab />}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
